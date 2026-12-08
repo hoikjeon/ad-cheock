@@ -2,7 +2,10 @@ import { NextResponse } from 'next/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isAdminRequest } from '../../../lib/adminAuth';
 import { getSupabaseAdmin } from '../../../lib/supabaseAdmin';
-import { buildStats, getRange, RANGE_KEYS, type ConsultRow, type PageFilter, type RangeKey, type VisitRow } from '../../../lib/adminStats';
+import {
+    buildStats, getCustomRange, getRange, MAX_CUSTOM_DAYS, RANGE_KEYS,
+    type ConsultRow, type PageFilter, type RangeKey, type Unit, type VisitRow,
+} from '../../../lib/adminStats';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,7 +43,9 @@ export async function GET(request: Request) {
     if (!isAdminRequest()) return NextResponse.json({ error: '로그인이 필요합니다.' }, { status: 401 });
 
     const params = new URL(request.url).searchParams;
-    const range = (RANGE_KEYS.includes(params.get('range') as RangeKey) ? params.get('range') : 'today') as RangeKey;
+    const rangeParam = params.get('range');
+    const unitParam = params.get('unit');
+    const unit: Unit = unitParam === 'week' || unitParam === 'month' ? unitParam : 'day';
     const pageParam = params.get('page');
     const page: PageFilter = pageParam === 'spine' || pageParam === 'ortho' ? pageParam : 'all';
 
@@ -50,7 +55,12 @@ export async function GET(request: Request) {
     }
 
     const now = Date.now();
-    const r = getRange(range, now);
+    const r = rangeParam === 'custom'
+        ? getCustomRange(params.get('from') ?? '', params.get('to') ?? '', unit, now)
+        : getRange(RANGE_KEYS.includes(rangeParam as RangeKey) ? (rangeParam as RangeKey) : 'today', now);
+    if (!r) {
+        return NextResponse.json({ error: `기간을 다시 선택해주세요. 시작일이 종료일보다 앞이어야 하고, 최대 ${MAX_CUSTOM_DAYS}일까지 볼 수 있어요.` }, { status: 400 });
+    }
     try {
         const [visits, compareVisits, consults, compareConsults] = await Promise.all([
             fetchAll<VisitRow>(supabase, 'visits', VISIT_COLUMNS, r.start, r.end + 1, page),
@@ -58,7 +68,7 @@ export async function GET(request: Request) {
             fetchAll<ConsultRow>(supabase, 'consultations', CONSULT_COLUMNS, r.start, r.end + 1),
             fetchAll<ConsultRow>(supabase, 'consultations', CONSULT_COLUMNS, r.compareStart, r.compareEnd + 1),
         ]);
-        return NextResponse.json(buildStats({ range, page, now, visits, compareVisits, consults, compareConsults }));
+        return NextResponse.json(buildStats({ r, page, visits, compareVisits, consults, compareConsults }));
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         console.error('관리자 통계 조회 실패:', message);

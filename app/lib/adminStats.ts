@@ -1,6 +1,7 @@
 import { CLICKS, PAGE_LABELS, SECTIONS, STEPS, type PageKey } from './analytics';
 
 export type RangeKey = 'today' | '7d' | '30d' | 'weekly' | 'monthly';
+export type Unit = 'day' | 'week' | 'month';
 export type PageFilter = PageKey | 'all';
 
 export const RANGE_KEYS: RangeKey[] = ['today', '7d', '30d', 'weekly', 'monthly'];
@@ -60,7 +61,17 @@ function kst(ms: number) {
 const midnight = (y: number, m: number, d: number) => Date.UTC(y, m, d) - KST;
 const monthDay = (ms: number) => { const k = kst(ms); return `${k.m + 1}/${k.d}`; };
 
-export function getRange(range: RangeKey, now = Date.now()) {
+export interface RangeInfo {
+    start: number;
+    end: number;
+    compareStart: number;
+    compareEnd: number;
+    buckets: number[];
+    labels: string[];
+    compareLabel: string;
+}
+
+export function getRange(range: RangeKey, now = Date.now()): RangeInfo {
     const t = kst(now);
     const buckets: number[] = [];
     const labels: string[] = [];
@@ -93,6 +104,52 @@ export function getRange(range: RangeKey, now = Date.now()) {
     }
 
     return { start, end: now, compareStart, compareEnd: compareStart + (now - start), buckets, labels, compareLabel };
+}
+
+export const MAX_CUSTOM_DAYS = 366;
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+// 직접 고른 기간(YYYY-MM-DD ~ YYYY-MM-DD, 종료일 포함). 하루만 고르면 시간대별로 나눕니다.
+// 비교 기간은 바로 앞의 같은 길이 기간입니다. 잘못된 기간이면 null.
+export function getCustomRange(from: string, to: string, unit: Unit, now = Date.now()): RangeInfo | null {
+    if (!DATE_PATTERN.test(from) || !DATE_PATTERN.test(to)) return null;
+    const [fy, fm, fd] = from.split('-').map(Number);
+    const [ty, tm, td] = to.split('-').map(Number);
+    const start = midnight(fy, fm - 1, fd);
+    const endFull = midnight(ty, tm - 1, td + 1);
+    const days = Math.round((endFull - start) / DAY);
+    if (days < 1 || days > MAX_CUSTOM_DAYS || start > now) return null;
+
+    const end = Math.min(endFull, now);
+    const buckets: number[] = [start];
+    if (days === 1) {
+        for (let h = 1; h < 24; h++) buckets.push(start + h * HOUR);
+    } else if (unit === 'day') {
+        for (let i = 1; i < days; i++) buckets.push(midnight(fy, fm - 1, fd + i));
+    } else if (unit === 'week') {
+        const s = kst(start);
+        for (let b = midnight(s.y, s.m, s.d + 7 - ((s.dow + 6) % 7)); b < endFull; b += 7 * DAY) buckets.push(b);
+    } else {
+        for (let k = kst(start), b = midnight(k.y, k.m + 1, 1); b < endFull; k = kst(b), b = midnight(k.y, k.m + 1, 1)) buckets.push(b);
+    }
+
+    const multiYear = fy !== ty;
+    const labels = buckets.map((b, i) => {
+        const k = kst(b);
+        if (days === 1) return `${i}시`;
+        if (unit === 'day') return monthDay(b);
+        if (unit === 'week') return `${monthDay(b)}~`;
+        return multiYear ? `${String(k.y).slice(2)}.${k.m + 1}월` : `${k.m + 1}월`;
+    });
+
+    const compareStart = start - (endFull - start);
+    const partial = end < endFull ? ' 같은 시각까지' : '';
+    return {
+        start, end, compareStart,
+        compareEnd: compareStart + (end - start),
+        buckets, labels,
+        compareLabel: days === 1 ? `전날${partial}` : `직전 ${days}일${partial}`,
+    };
 }
 
 // ----- 집계 -----
@@ -137,16 +194,14 @@ function breakdown(visits: VisitRow[], label: (v: VisitRow) => string | null): B
 }
 
 export function buildStats(input: {
-    range: RangeKey;
+    r: RangeInfo;
     page: PageFilter;
-    now?: number;
     visits: VisitRow[];
     compareVisits: Pick<VisitRow, 'clicks'>[];
     consults: ConsultRow[];
     compareConsults: ConsultRow[];
 }): Stats {
-    const { page, visits, compareVisits } = input;
-    const r = getRange(input.range, input.now);
+    const { r, page, visits, compareVisits } = input;
     const pages: PageKey[] = page === 'all' ? ['spine', 'ortho'] : [page];
     const prefix = (p: PageKey, label: string) => (page === 'all' ? `${PAGE_LABELS[p]} · ${label}` : label);
     const byPage = (rows: ConsultRow[]) => (page === 'all' ? rows : rows.filter((c) => consultPage(c.memo) === page));

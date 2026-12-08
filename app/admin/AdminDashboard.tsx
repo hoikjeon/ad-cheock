@@ -3,10 +3,26 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { PAGE_LABELS } from '../lib/analytics';
-import type { BarRow, BreakdownRow, ClickRow, PageFilter, RangeKey, Stats } from '../lib/adminStats';
+import type { BarRow, BreakdownRow, ClickRow, PageFilter, RangeKey, Stats, Unit } from '../lib/adminStats';
+
+type RangeTab = RangeKey | 'custom';
 
 const PAGE_TABS: [PageFilter, string][] = [['all', '전체'], ['spine', '척추'], ['ortho', '정형외과']];
-const RANGE_TABS: [RangeKey, string][] = [['today', '오늘'], ['7d', '7일'], ['30d', '30일'], ['weekly', '주별'], ['monthly', '월별']];
+const RANGE_TABS: [RangeTab, string][] = [['today', '오늘'], ['7d', '7일'], ['30d', '30일'], ['weekly', '주별'], ['monthly', '월별'], ['custom', '직접 선택']];
+const UNIT_TABS: [Unit, string][] = [['day', '일별'], ['week', '주별'], ['month', '월별']];
+
+// 날짜 입력값(YYYY-MM-DD)은 한국 날짜 기준입니다.
+const toDateValue = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
+function kstToday() {
+    const [y, m, d] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date()).split('-').map(Number);
+    return { y, m: m - 1, d, dow: new Date(Date.UTC(y, m - 1, d)).getUTCDay(), value: toDateValue(y, m - 1, d) };
+}
+function presetPeriod(kind: 'week' | 'month' | 'lastMonth'): [string, string] {
+    const t = kstToday();
+    if (kind === 'week') return [toDateValue(t.y, t.m, t.d - ((t.dow + 6) % 7)), t.value];
+    if (kind === 'month') return [toDateValue(t.y, t.m, 1), t.value];
+    return [toDateValue(t.y, t.m - 1, 1), toDateValue(t.y, t.m, 0)];
+}
 
 const timeFormat = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false });
 const dateTimeFormat = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -14,7 +30,9 @@ const dateTimeFormat = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul'
 export default function AdminDashboard() {
     const router = useRouter();
     const [page, setPage] = useState<PageFilter>('all');
-    const [range, setRange] = useState<RangeKey>('today');
+    const [range, setRange] = useState<RangeTab>('today');
+    const [[from, to], setPeriod] = useState<[string, string]>(() => presetPeriod('month'));
+    const [unit, setUnit] = useState<Unit>('day');
     const [stats, setStats] = useState<Stats | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
@@ -23,7 +41,13 @@ export default function AdminDashboard() {
         setLoading(true);
         setError('');
         try {
-            const res = await fetch(`/api/admin/stats?page=${page}&range=${range}`, { cache: 'no-store' });
+            const query = new URLSearchParams({ page, range });
+            if (range === 'custom') {
+                query.set('from', from);
+                query.set('to', to);
+                query.set('unit', unit);
+            }
+            const res = await fetch(`/api/admin/stats?${query}`, { cache: 'no-store' });
             if (res.status === 401) {
                 router.replace('/admin/login');
                 return;
@@ -35,7 +59,7 @@ export default function AdminDashboard() {
             setError(e instanceof Error ? e.message : '통계를 불러오지 못했습니다.');
         }
         setLoading(false);
-    }, [page, range, router]);
+    }, [page, range, from, to, unit, router]);
 
     useEffect(() => { load(); }, [load]);
 
@@ -53,11 +77,15 @@ export default function AdminDashboard() {
 
             <div className="mt-6 flex flex-wrap items-center gap-3">
                 <Segmented<PageFilter> items={PAGE_TABS} value={page} onChange={setPage} />
-                <Segmented<RangeKey> items={RANGE_TABS} value={range} onChange={setRange} />
+                <Segmented<RangeTab> items={RANGE_TABS} value={range} onChange={setRange} />
                 <button onClick={load} className="text-[14px] font-medium text-[#294f7e] underline underline-offset-4">새로고침</button>
                 {stats && <span className="text-[13px] text-[#7a8292]">{timeFormat.format(new Date(stats.generatedAt))} 기준</span>}
                 {loading && <span className="text-[13px] text-[#7a8292]">불러오는 중...</span>}
             </div>
+
+            {range === 'custom' && (
+                <PeriodPicker from={from} to={to} unit={unit} onPeriod={(f, t) => setPeriod([f, t])} onUnit={setUnit} />
+            )}
 
             {error && <p className="mt-6 rounded-xl border border-[#f1c6c6] bg-[#fdf1f1] px-4 py-3 text-[14px] text-[#b33a3a]">{error}</p>}
 
@@ -138,6 +166,46 @@ function Segmented<T extends string>({ items, value, onChange }: { items: [T, st
     );
 }
 
+function PeriodPicker({ from, to, unit, onPeriod, onUnit }: {
+    from: string;
+    to: string;
+    unit: Unit;
+    onPeriod: (from: string, to: string) => void;
+    onUnit: (unit: Unit) => void;
+}) {
+    const today = kstToday().value;
+    const singleDay = from === to;
+    const inputClass = 'rounded-lg border border-[#d8dce3] bg-white px-3 py-1.5 text-[14px] tabular-nums outline-none focus:border-[#294f7e] focus:ring-2 focus:ring-[#294f7e]/15';
+    const quick: ['week' | 'month' | 'lastMonth', string][] = [['week', '이번 주'], ['month', '이번 달'], ['lastMonth', '지난달']];
+
+    return (
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-[#e3e6eb] bg-white px-4 py-3">
+            <div className="flex items-center gap-2">
+                <label htmlFor="period-from" className="sr-only">시작일</label>
+                <input id="period-from" type="date" value={from} max={to || today}
+                    onChange={(e) => e.target.value && onPeriod(e.target.value, to < e.target.value ? e.target.value : to)}
+                    className={inputClass} />
+                <span className="text-[#8a92a1]">~</span>
+                <label htmlFor="period-to" className="sr-only">종료일</label>
+                <input id="period-to" type="date" value={to} min={from} max={today}
+                    onChange={(e) => e.target.value && onPeriod(from > e.target.value ? e.target.value : from, e.target.value)}
+                    className={inputClass} />
+            </div>
+            {singleDay
+                ? <span className="text-[13px] text-[#7a8292]">하루를 고르면 시간대별로 보여요</span>
+                : <Segmented<Unit> items={UNIT_TABS} value={unit} onChange={onUnit} />}
+            <div className="flex gap-3 text-[13px]">
+                {quick.map(([kind, label]) => (
+                    <button key={kind} onClick={() => onPeriod(...presetPeriod(kind))} className="text-[#5b6476] underline underline-offset-4 hover:text-[#1c2433]">
+                        {label}
+                    </button>
+                ))}
+                <button onClick={() => onPeriod(today, today)} className="text-[#5b6476] underline underline-offset-4 hover:text-[#1c2433]">오늘</button>
+            </div>
+        </div>
+    );
+}
+
 function Card({ title, desc, children }: { title: string; desc?: string; children: React.ReactNode }) {
     return (
         <section className="min-w-0 rounded-2xl border border-[#e3e6eb] bg-white p-5 md:p-6">
@@ -182,7 +250,7 @@ function TrendChart({ title, labels, values }: { title: string; labels: string[]
                     <table className="w-full text-[13px] tabular-nums">
                         <tbody>
                             {labels.map((label, i) => (
-                                <tr key={label} className="border-b border-[#f0f1f4]">
+                                <tr key={i} className="border-b border-[#f0f1f4]">
                                     <td className="py-1.5 text-[#5b6476]">{label}</td>
                                     <td className="py-1.5 text-right">{values[i]}</td>
                                 </tr>
@@ -200,7 +268,7 @@ function TrendChart({ title, labels, values }: { title: string; labels: string[]
                             <div className="pointer-events-none absolute inset-x-0 top-0 border-t border-[#f0f1f4]" />
                             <div className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-[#f0f1f4]" />
                             {values.map((v, i) => (
-                                <div key={labels[i]} className="group relative flex h-full flex-1 items-end">
+                                <div key={i} className="group relative flex h-full flex-1 items-end">
                                     <div className="w-full rounded-t-[3px] bg-[#294f7e]" style={{ height: `${(v / max) * 100}%` }} />
                                     <span className="pointer-events-none absolute -top-6 left-1/2 z-10 hidden -translate-x-1/2 whitespace-nowrap rounded bg-[#1c2433] px-1.5 py-0.5 text-[11px] text-white group-hover:block">
                                         {labels[i]} · {v}
@@ -210,7 +278,7 @@ function TrendChart({ title, labels, values }: { title: string; labels: string[]
                         </div>
                         <div className="mt-1.5 flex gap-[2px] text-[11px] text-[#8a92a1]">
                             {labels.map((label, i) => (
-                                <span key={label} className="flex-1 overflow-visible whitespace-nowrap">{i % every === 0 ? label : ''}</span>
+                                <span key={i} className="flex-1 overflow-visible whitespace-nowrap">{i % every === 0 ? label : ''}</span>
                             ))}
                         </div>
                     </div>
