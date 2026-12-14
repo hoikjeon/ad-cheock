@@ -24,8 +24,61 @@ export default function MobileMain() {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [currentBookIndex, setCurrentBookIndex] = useState(0);
     const [playingVideoId, setPlayingVideoId] = useState<string | null>(null);
+    const [activeEduIndex, setActiveEduIndex] = useState(0);
+    const eduCarouselRef = useRef<HTMLDivElement>(null);
     const [activeYtIndex, setActiveYtIndex] = useState(0);
     const ytCarouselRef = useRef<HTMLDivElement>(null);
+
+    const eduVideos = [
+        { id: 'O4aQ-K0N8iQ', desc: '에콰도르 신경외과 전문의 인터뷰', thumb: 'maxresdefault' },
+        { id: 'CvT9jVAscRg', desc: '미국 척추 전문의 수술 참관 후기', thumb: 'maxresdefault' },
+        { id: '7Ef5Hz9eFLA', desc: '미국 척추 외과의 수술 참관 후기', thumb: 'hqdefault' },
+        { id: 'I0GZG8ro6F4', desc: '삿포로 Teine Keijinkai 병원 신경외과 의사 타카시', thumb: 'maxresdefault' },
+        { id: 'TV52KzCMK8Q', desc: '브라질 신경외과 전문의 Marcel', thumb: 'maxresdefault' },
+        { id: 'p_Ocvr3WzNU', desc: '인하대 병원 신경외과 전문의 김동휘', thumb: 'maxresdefault' },
+        { id: 'KcRLnNNvYn4', desc: '이남 병원장 양방향 추간공 감압술 라이브 서저리', thumb: 'maxresdefault' },
+    ];
+
+    const handleEduScroll = () => {
+        const el = eduCarouselRef.current;
+        if (!el) return;
+        const containerCenter = el.scrollLeft + el.clientWidth / 2;
+        let closestIndex = 0;
+        let minDistance = Infinity;
+        for (let i = 0; i < el.children.length; i++) {
+            const child = el.children[i] as HTMLElement;
+            const childCenter = child.offsetLeft + child.offsetWidth / 2;
+            const distance = Math.abs(containerCenter - childCenter);
+            if (distance < minDistance) {
+                minDistance = distance;
+                closestIndex = i;
+            }
+        }
+        if (closestIndex !== activeEduIndex) {
+            setActiveEduIndex(closestIndex);
+            setPlayingVideoId((prev) => {
+                if (!prev) return null;
+                const isEduVideo = eduVideos.some((v) => v.id === prev);
+                return isEduVideo && prev !== eduVideos[closestIndex]?.id ? null : prev;
+            });
+        }
+    };
+
+    const scrollEduTo = (index: number) => {
+        const el = eduCarouselRef.current;
+        if (!el) return;
+        const target = Math.max(0, Math.min(index, eduVideos.length - 1));
+        const slide = el.children[target] as HTMLElement | undefined;
+        if (!slide) return;
+        const targetScrollLeft = slide.offsetLeft - (el.clientWidth - slide.offsetWidth) / 2;
+        el.scrollTo({ left: targetScrollLeft, behavior: 'smooth' });
+        setActiveEduIndex(target);
+        setPlayingVideoId((prev) => {
+            if (!prev) return null;
+            const isEduVideo = eduVideos.some((v) => v.id === prev);
+            return isEduVideo && prev !== eduVideos[target]?.id ? null : prev;
+        });
+    };
 
     const getYtItemWidth = () => {
         const item = ytCarouselRef.current?.querySelector<HTMLElement>('.yt-carousel > div');
@@ -938,51 +991,124 @@ export default function MobileMain() {
                             </div>
                         </div>
 
-                        {/* 유튜브 그리드 영역 (2x2) */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 md:gap-8 mt-12">
-                            {[
-                                { id: 'I0GZG8ro6F4', desc: '삿포로 Teine Keijinkai 병원 신경외과 의사 타카시' },
-                                { id: 'TV52KzCMK8Q', desc: '브라질 신경외과 전문의 Marcel' },
-                                { id: 'p_Ocvr3WzNU', desc: '인하대 병원 신경외과 전문의 김동휘' },
-                                { id: 'KcRLnNNvYn4', desc: '이남 병원장 양방향 추간공 감압술 라이브 서저리' }
-                            ].map((video, idx) => (
-                                <div
-                                    key={idx}
-                                    className={`flex flex-col gap-3 group transition-all duration-[1000ms] ease-out transform ${eduVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-12'}`}
-                                    style={{ transitionDelay: `${idx * 150 + 500}ms` }}
+                        {/* 유튜브 대형 가로 스와이프 캐러셀 (총 7개) */}
+                        <div className="mt-12 -mx-5">
+                            {/* 상단 페이지 카운터 */}
+                            <div className="flex items-center justify-end px-5 sm:px-[60px] mb-3.5">
+                                <span className="inline-flex items-center gap-1 bg-blue-50 text-[#3b609c] text-[13px] font-bold px-3 py-1 rounded-full tabular-nums border border-blue-100">
+                                    <span>{activeEduIndex + 1}</span>
+                                    <span className="text-blue-300">/</span>
+                                    <span className="text-gray-500 font-semibold">{eduVideos.length}</span>
+                                </span>
+                            </div>
+
+                            <div className="relative">
+                                {/* 좌우 이동 버튼 */}
+                                <button
+                                    type="button"
+                                    aria-label="이전 교육 영상"
+                                    onClick={() => scrollEduTo(activeEduIndex - 1)}
+                                    disabled={activeEduIndex === 0}
+                                    className="absolute left-2 sm:left-3 top-[38%] -translate-y-1/2 z-20 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/95 shadow-lg border border-gray-200/80 flex items-center justify-center text-[#3b609c] hover:bg-white hover:scale-105 active:scale-95 transition-all disabled:opacity-0 disabled:pointer-events-none cursor-pointer"
                                 >
-                                    <div className="relative w-full aspect-video rounded-2xl overflow-hidden shadow-lg bg-gray-100 border border-gray-200">
-                                        {playingVideoId === video.id ? (
-                                            <iframe
-                                                className="absolute top-0 left-0 w-full h-full"
-                                                src={`https://www.youtube.com/embed/${video.id}?autoplay=1`}
-                                                title={`교육 영상 ${idx + 1}`}
-                                                frameBorder="0"
-                                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                                                allowFullScreen
-                                            ></iframe>
-                                        ) : (
-                                            <button onClick={() => setPlayingVideoId(video.id)} className="w-full h-full relative group cursor-pointer">
-                                                <img
-                                                    src={`https://img.youtube.com/vi/${video.id}/hqdefault.jpg`}
-                                                    alt={`교육 영상 ${idx + 1}`}
-                                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                                                />
-                                                <div className="absolute inset-0 bg-black/10 group-hover:bg-black/20 transition-colors duration-300 flex items-center justify-center">
-                                                    <div className="w-[60px] h-[42px] bg-[#FF0000] rounded-xl flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform duration-300 opacity-90 group-hover:opacity-100">
-                                                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="white" className="w-6 h-6 ml-0.5">
-                                                            <path d="M8 5v14l11-7z" />
-                                                        </svg>
-                                                    </div>
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
+                                        <path d="M15 18l-6-6 6-6" />
+                                    </svg>
+                                </button>
+                                <button
+                                    type="button"
+                                    aria-label="다음 교육 영상"
+                                    onClick={() => scrollEduTo(activeEduIndex + 1)}
+                                    disabled={activeEduIndex === eduVideos.length - 1}
+                                    className="absolute right-2 sm:right-3 top-[38%] -translate-y-1/2 z-20 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/95 shadow-lg border border-gray-200/80 flex items-center justify-center text-[#3b609c] hover:bg-white hover:scale-105 active:scale-95 transition-all disabled:opacity-0 disabled:pointer-events-none cursor-pointer"
+                                >
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
+                                        <path d="M9 18l6-6-6-6" />
+                                    </svg>
+                                </button>
+
+                                <style dangerouslySetInnerHTML={{
+                                    __html: `
+                                    .edu-carousel::-webkit-scrollbar { display: none; }
+                                ` }} />
+
+                                {/* 캐러셀 트랙 */}
+                                <div
+                                    ref={eduCarouselRef}
+                                    onScroll={handleEduScroll}
+                                    className="edu-carousel flex gap-3 sm:gap-4 overflow-x-auto snap-x snap-mandatory px-[7vw] sm:px-[60px] pb-2"
+                                    style={{ scrollbarWidth: 'none', msOverflowStyle: 'none', WebkitOverflowScrolling: 'touch' }}
+                                >
+                                    {eduVideos.map((video, idx) => {
+                                        const isActive = idx === activeEduIndex;
+                                        return (
+                                            <div
+                                                key={video.id}
+                                                className={`w-[86vw] max-w-[520px] sm:w-[520px] shrink-0 snap-center flex flex-col gap-3.5 transition-all duration-300 ${isActive ? 'opacity-100 scale-100' : 'opacity-65 scale-[0.97]'}`}
+                                            >
+                                                <div className="relative w-full aspect-video rounded-2xl overflow-hidden shadow-lg bg-gray-100 border border-gray-200">
+                                                    {playingVideoId === video.id ? (
+                                                        <iframe
+                                                            className="absolute top-0 left-0 w-full h-full"
+                                                            src={`https://www.youtube.com/embed/${video.id}?autoplay=1`}
+                                                            title={video.desc}
+                                                            frameBorder="0"
+                                                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                                                            referrerPolicy="strict-origin-when-cross-origin"
+                                                            allowFullScreen
+                                                        ></iframe>
+                                                    ) : (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                if (!isActive) {
+                                                                    scrollEduTo(idx);
+                                                                    return;
+                                                                }
+                                                                setPlayingVideoId(video.id);
+                                                            }}
+                                                            className="w-full h-full relative group cursor-pointer"
+                                                        >
+                                                            <img
+                                                                src={`https://img.youtube.com/vi/${video.id}/${video.thumb}.jpg`}
+                                                                alt={video.desc}
+                                                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                                            />
+                                                            <div className="absolute inset-0 bg-black/10 group-hover:bg-black/20 transition-colors duration-300 flex items-center justify-center">
+                                                                <div className="w-[68px] h-[48px] bg-[#FF0000] rounded-xl flex items-center justify-center shadow-xl group-hover:scale-110 transition-transform duration-300 opacity-95 group-hover:opacity-100">
+                                                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="white" className="w-7 h-7 ml-0.5">
+                                                                        <path d="M8 5v14l11-7z" />
+                                                                    </svg>
+                                                                </div>
+                                                            </div>
+                                                        </button>
+                                                    )}
                                                 </div>
-                                            </button>
-                                        )}
-                                    </div>
-                                    <p className="text-[14px] md:text-[15px] font-bold text-gray-800 text-center px-2 leading-[1.4] break-keep">
-                                        {video.desc}
-                                    </p>
+                                                <p className="text-[16px] sm:text-[17px] font-bold text-gray-800 text-center px-2 leading-[1.45] break-keep min-h-[2.9em]">
+                                                    {video.desc}
+                                                </p>
+                                            </div>
+                                        );
+                                    })}
                                 </div>
-                            ))}
+                            </div>
+
+                            {/* 클릭 가능한 스와이프 인디케이터 */}
+                            <div className="flex justify-center items-center gap-2 mt-3">
+                                {eduVideos.map((video, idx) => (
+                                    <button
+                                        key={video.id}
+                                        type="button"
+                                        aria-label={`${idx + 1}번 교육 영상으로 이동`}
+                                        onClick={() => scrollEduTo(idx)}
+                                        className={`h-2 rounded-full transition-all duration-300 cursor-pointer ${
+                                            idx === activeEduIndex
+                                                ? 'w-6 bg-[#3b609c]'
+                                                : 'w-2 bg-gray-300 hover:bg-gray-400'
+                                        }`}
+                                    />
+                                ))}
+                            </div>
                         </div>
                     </div>
                 </section>
@@ -1356,7 +1482,7 @@ export default function MobileMain() {
                             <ul className="space-y-4 md:space-y-5">
                                 {[
                                     "연세대학교 세브란스병원 신경외과 외래부교수",
-                                    "양방향 척추내시경(UBE) 연구회 부회장",
+                                    "양방향 척추내시경(UBE) 연구회 회장",
                                     "대한최소침습척추학회(KOMISS) 재무위원",
                                     "부산-울산-경남 척추내시경 연구회 총괄이사",
                                     "미국 스탠포드(Stanford) 대학교 척추신경외과 연수",
@@ -1411,7 +1537,7 @@ export default function MobileMain() {
                             <ul className="space-y-4 md:space-y-5">
                                 {[
                                     "경북대학교병원 신경외과 외래교수",
-                                    "양방향 척추내시경(UBE) 연구회 학술위원",
+                                    "양방향 척추내시경(UBE) 연구회 학술이사",
                                     "대한최소침습척추학회(KOMISS) 학술위원",
                                     "부산-울산-경남 척추내시경 연구회 학술간사",
                                     "미국 Tampa general hospital 연수",
